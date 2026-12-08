@@ -7,7 +7,9 @@ distribui o trabalho entre os especialistas.
 from google.adk import Agent
 from google.adk.tools.agent_tool import AgentTool
 
-from aurora.agentes.especialistas import regulamento_agent, reservas_agent, visitantes_agent
+from .subagentes.regulamento.agent import regulamento_agent
+from .subagentes.reservas.agent import reservas_agent
+from .subagentes.visitantes.agent import visitantes_agent
 from aurora.agentes.modelo import gemini
 from aurora.config import MODELO_COORDENADOR
 

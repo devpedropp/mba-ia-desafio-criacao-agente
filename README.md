@@ -11,10 +11,15 @@ aurora/
 ├── config.py              # caminhos, modelos e variáveis do .env
 ├── db.py                  # SQLite do condomínio: reservas, visitantes, sessões, confirmações
 ├── restaurar.py           # comando de restauração dos dados iniciais
-├── agentes/
-│   ├── coordenador.py     # agente principal (root_agent)
-│   ├── especialistas.py   # reservas, visitantes, regulamento
-│   └── modelo.py          # Gemini com retentativa para 429/5xx
+├── agentes/               # pasta que o `adk web` enxerga
+│   ├── modelo.py          # Gemini com retentativa para 429/5xx
+│   ├── regras.py          # regras de conduta comuns aos especialistas
+│   └── assistente_aurora/
+│       ├── agent.py       # agente principal (root_agent)
+│       └── subagentes/
+│           ├── reservas/agent.py
+│           ├── visitantes/agent.py
+│           └── regulamento/agent.py
 └── tools/
     ├── comum.py           # apartamento da sessão, validação de área e data
     ├── reservas.py        # tools de reservas
@@ -41,10 +46,10 @@ var/                       # bancos SQLite gerados em tempo de execução (fora 
 
 | Agente | Responsabilidade | Como é acionado | Por quê |
 |---|---|---|---|
-| `assistente_aurora` (`aurora/agentes/coordenador.py`) | Recebe o morador, responde cumprimentos e distribui o trabalho. Não tem tools de dados nem o regulamento nas instruções. | É o `root_agent` do `App`, chamado pelo `Runner` a cada mensagem. | Um prompt curto e estável: rotear é tarefa dele, executar é dos especialistas. |
-| `reservas` (`aurora/agentes/especialistas.py`) | Lista áreas, consulta disponibilidade, reserva, lista e cancela reservas do próprio apartamento. | Sub-agente em `mode="chat"`, por `transfer_to_agent`. | `reservar_area` pede confirmação humana (`request_confirmation`). A pausa precisa chegar ao morador e a resposta precisa voltar ao mesmo agente que pediu. No ADK isso funciona no agente principal ou num sub-agente `chat`; atrás de `AgentTool` ou num `single_turn`, a pausa fica presa. Como `chat`, ele também pode conversar vários turnos (pedir a data, por exemplo). |
-| `visitantes` (`aurora/agentes/especialistas.py`) | Autoriza a entrada de visitantes e lista os visitantes do próprio apartamento. | Sub-agente em `mode="chat"`, por `transfer_to_agent`. | Mesmo motivo: `autorizar_visitante` sempre pede confirmação. |
-| `regulamento` (`aurora/agentes/especialistas.py`) | Responde dúvidas sobre o regulamento lendo só o capítulo do assunto. | `AgentTool(regulamento_agent)` nas tools do coordenador. | O `AgentTool` roda o especialista numa sessão própria em memória. O capítulo lido fica lá, e na sessão do morador só entra a pergunta e a resposta curta (Garantia 4). Não há confirmação humana aqui, então o isolamento não atrapalha. |
+| `assistente_aurora` (`aurora/agentes/assistente_aurora/agent.py`) | Recebe o morador, responde cumprimentos e distribui o trabalho. Não tem tools de dados nem o regulamento nas instruções. | É o `root_agent` do `App`, chamado pelo `Runner` a cada mensagem. | Um prompt curto e estável: rotear é tarefa dele, executar é dos especialistas. |
+| `reservas` (`aurora/agentes/assistente_aurora/subagentes/reservas/agent.py`) | Lista áreas, consulta disponibilidade, reserva, lista e cancela reservas do próprio apartamento. | Sub-agente em `mode="chat"`, por `transfer_to_agent`. | `reservar_area` pede confirmação humana (`request_confirmation`). A pausa precisa chegar ao morador e a resposta precisa voltar ao mesmo agente que pediu. No ADK isso funciona no agente principal ou num sub-agente `chat`; atrás de `AgentTool` ou num `single_turn`, a pausa fica presa. Como `chat`, ele também pode conversar vários turnos (pedir a data, por exemplo). |
+| `visitantes` (`aurora/agentes/assistente_aurora/subagentes/visitantes/agent.py`) | Autoriza a entrada de visitantes e lista os visitantes do próprio apartamento. | Sub-agente em `mode="chat"`, por `transfer_to_agent`. | Mesmo motivo: `autorizar_visitante` sempre pede confirmação. |
+| `regulamento` (`aurora/agentes/assistente_aurora/subagentes/regulamento/agent.py`) | Responde dúvidas sobre o regulamento lendo só o capítulo do assunto. | `AgentTool(regulamento_agent)` nas tools do coordenador. | O `AgentTool` roda o especialista numa sessão própria em memória. O capítulo lido fica lá, e na sessão do morador só entra a pergunta e a resposta curta (Garantia 4). Não há confirmação humana aqui, então o isolamento não atrapalha. |
 
 Reservas e visitantes são lidos e gravados **só** por tools (`aurora/tools/*.py`), que acessam o
 SQLite do condomínio (`var/aurora.db`, via `aurora/db.py`). As rotas de verificação leem o mesmo
@@ -133,9 +138,9 @@ reinício, inclusive uma confirmação que ficou pendente antes dele.
 
 ### Garantia 4: o regulamento é consultado, não carregado
 
-- **`aurora/agentes/coordenador.py`.** A `instruction` do agente principal não tem o
+- **`aurora/agentes/assistente_aurora/agent.py`.** A `instruction` do agente principal não tem o
   regulamento. O especialista entra como `tools=[AgentTool(agent=regulamento_agent)]`.
-- **`aurora/agentes/especialistas.py`, `regulamento_agent`.** Recebe só o **sumário** (títulos
+- **`aurora/agentes/assistente_aurora/subagentes/regulamento/agent.py`, `regulamento_agent`.** Recebe só o **sumário** (títulos
   dos capítulos, `regulamento.SUMARIO`) e lê um capítulo por vez.
 - **`aurora/tools/regulamento.py`, função `ler_capitulo`.** Corta `dados/regulamento.md` pelos
   cabeçalhos `## Capítulo` e devolve só o capítulo pedido.
@@ -199,6 +204,39 @@ uv run uvicorn aurora.api:app --port 8000  # sobe a API em http://localhost:8000
 - Os bancos são criados automaticamente na primeira execução. A restauração também os cria.
 - Para parar a API, use Ctrl+C. Ao subir de novo com o mesmo comando, sessões, reservas e
   visitantes continuam lá.
+
+### Inspecionar no `adk web`
+
+O apartamento só é definido em `POST /sessoes` (Garantia 2). Por isso, uma sessão criada pelo
+botão do `adk web` não tem apartamento, e as tools de reservas e visitantes respondem "Sessão
+sem apartamento autenticado". Para usar o `adk web` com um apartamento, crie a sessão pela API
+e abra essa mesma sessão no `adk web`, apontando para o mesmo banco de sessões:
+
+```bash
+# 1. API (terminal 1)
+uv run uvicorn aurora.api:app --port 8000
+
+# 2. adk web no mesmo banco de sessões, em outra porta (terminal 2)
+uv run adk web aurora/agentes --port 8001 --session_service_uri sqlite:///var/sessoes_adk.db
+
+# 3. cria a sessão do apartamento pela API
+curl -s -X POST localhost:8000/sessoes -H 'content-type: application/json' \
+  -d '{"apartamento": "101"}'
+# {"session_id": "<SID>"}
+```
+
+Depois, abra no navegador
+`http://localhost:8001/dev-ui/?app=assistente_aurora&userId=101&session=<SID>`. O `userId` da
+sessão é o número do apartamento. O nome do app da API (`APP_NAME` em `aurora/config.py`) é
+igual ao nome da pasta do agente, e é isso que permite aos dois enxergarem as mesmas sessões.
+
+Observações:
+- O `adk web` também lista as pastas `assistente_aurora.subagentes.*`, porque elas têm um
+  `agent.py`. Só o `assistente_aurora` define um `root_agent`.
+- Se você aprovar uma confirmação pelo botão do próprio `adk web`, o ADK executa a tool, mas
+  a tabela `confirmacoes` da API não fica sabendo. A pendência continua listada até a próxima
+  mensagem enviada pela API, que a expira. Para testar o contrato, aprove pela rota
+  `POST /sessoes/{id}/confirmacoes`.
 
 ### Exemplo
 

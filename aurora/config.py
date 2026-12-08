@@ -20,7 +20,9 @@ SESSOES_DB_PATH = DATA_DIR / "sessoes_adk.db"
 MODELO_COORDENADOR = os.environ.get("MODELO_COORDENADOR") or "gemini-3.1-flash-lite"
 MODELO_ESPECIALISTAS = os.environ.get("MODELO_ESPECIALISTAS") or "gemini-3.5-flash-lite"
 
-APP_NAME = "residencial_aurora"
+# Igual ao nome da pasta do agente em aurora/agentes/: assim o `adk web`, apontado
+# para o mesmo banco de sessões, abre as sessões criadas pela API.
+APP_NAME = "assistente_aurora"
 
 # Chave do state da sessão onde fica o apartamento autenticado.
 # Só é gravada na criação da sessão (aurora/api.py) e nenhuma tool a altera.
