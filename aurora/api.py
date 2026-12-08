@@ -23,7 +23,7 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 from aurora import db
-from aurora.agentes.coordenador import root_agent
+from aurora.agentes.assistente_aurora.agent import root_agent
 from aurora.config import APP_NAME, SESSOES_DB_PATH, STATE_APARTAMENTO
 
 logger = logging.getLogger("aurora")
